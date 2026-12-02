@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Моя лента</title>
+<style>
+*{box-sizing:border-box}
+body{background:#000;color:#fff;font-family:-apple-system,sans-serif;padding:12px;margin:0}
+h1{font-size:22px;margin:0 0 15px 0;color:#f00}
+.add-box{background:#1a1a1a;padding:12px;border-radius:10px;margin-bottom:15px}
+.add-box h3{margin:0 0 8px 0;font-size:15px;color:#f00}
+input{width:100%;padding:10px;border-radius:6px;border:1px solid #444;background:#111;color:#fff;font-size:14px;margin-bottom:8px}
+.btn{width:100%;padding:14px;border:0;border-radius:8px;font-size:16px;font-weight:bold;color:#fff;cursor:pointer;margin:5px 0}
+.btn:active{opacity:0.7}
+.btn-green{background:#0a0}
+.btn-red{background:#f00}
+.btn-gray{background:#555}
+.ch-list{font-size:13px;color:#888;margin-top:8px}
+.ch-list a{color:#0af;text-decoration:none;margin:0 3px}
+.ch-list .del{color:#f00}
+.section-title{font-size:16px;color:#f00;margin:15px 0 8px 0;padding-bottom:5px;border-bottom:1px solid #333}
+.video-item{background:#1a1a1a;padding:10px;margin:6px 0;border-radius:8px;display:flex;align-items:center;gap:10px}
+.video-item img{width:80px;height:45px;border-radius:4px;object-fit:cover;flex-shrink:0;background:#333}
+.video-item .info{flex:1;min-width:0}
+.video-item .title{font-size:14px;margin:0 0 4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.video-item .date{font-size:11px;color:#888}
+.video-item .play{color:#0af;font-size:12px;text-decoration:none;white-space:nowrap}
+#status{color:#888;font-size:12px;margin:10px 0;white-space:pre-wrap}
+.empty{text-align:center;color:#666;padding:30px;font-size:14px}
+</style>
+</head>
+<body>
+
+<h1>🔴 Моя лента</h1>
+
+<div class="add-box">
+  <h3>Добавить канал:</h3>
+  <input type="text" id="newCh" placeholder="@MilkyrayClips">
+  <button class="btn btn-green" onclick="addCh()">➕ ДОБАВИТЬ</button>
+  <div class="ch-list" id="chList"></div>
+</div>
+
+<button class="btn btn-red" onclick="loadAll()" id="loadBtn">🔄 ЗАГРУЗИТЬ (10 видео + 10 шортов)</button>
+<div id="status"></div>
+
+<div id="content"></div>
+
+<script>
+let channels = JSON.parse(localStorage.getItem('ch') || '["@MilkyrayClips","@TabbyPac","@Max_Katz"]');
+
+function save(){ localStorage.setItem('ch', JSON.stringify(channels)); }
+
+function renderCh(){
+  document.getElementById('chList').innerHTML = channels.length ? 
+    'Каналы: ' + channels.map((c,i)=>`<span style="color:#0af">${c}</span><a class="del" href="#" onclick="delCh(${i});return false">[×]</a>`).join(' ') : 'Пусто';
+}
+
+function addCh(){
+  const v = document.getElementById('newCh').value.trim();
+  if(!v) return;
+  if(!channels.includes(v)) channels.push(v);
+  save(); renderCh();
+  document.getElementById('newCh').value = '';
+}
+
+function delCh(i){ channels.splice(i,1); save(); renderCh(); }
+
+async function loadChannel(handle){
+  const clean = handle.replace('@','');
+  // yt.lemnoslife.com — бесплатный YouTube API без ключа, с CORS
+  const url = `https://yt.lemnoslife.com/channels?handle=@${clean}`;
+  const r = await fetch(url);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const data = await r.json();
+  if(!data.items || !data.items.length) throw new Error('Канал не найден');
+  return data.items[0];
+}
+
+async function loadAll(){
+  const btn = document.getElementById('loadBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Загрузка...';
+  document.getElementById('status').textContent = '';
+  document.getElementById('content').innerHTML = '';
+  
+  let totalV = 0, totalS = 0, errors = [];
+  let allVideos = [], allShorts = [];
+  
+  for(const ch of channels){
+    try{
+      const data = await loadChannel(ch);
+      const vids = (data.videos || []).slice(0, 10).map(v=>({
+        id: v.videoId, title: v.title, date: new Date(v.publishedAt),
+        thumb: v.thumbnails?.[1]?.url || v.thumbnails?.[0]?.url,
+        channel: ch
+      }));
+      const shorts = (data.shorts || []).slice(0, 10).map(v=>({
+        id: v.videoId, title: v.title, date: new Date(v.publishedAt),
+        thumb: v.thumbnails?.[1]?.url || v.thumbnails?.[0]?.url,
+        channel: ch
+      }));
+      allVideos.push(...vids);
+      allShorts.push(...shorts);
+      totalV += vids.length;
+      totalS += shorts.length;
+    }catch(e){
+      errors.push(`${ch}: ${e.message}`);
+    }
+  }
+  
+  // Сортировка: сначала новые
+  allVideos.sort((a,b)=>b.date-a.date);
+  allShorts.sort((a,b)=>b.date-a.date);
+  
+  let status = `✅ Видео: ${totalV} | Шорты: ${totalS}`;
+  if(errors.length) status += '\n❌ Ошибки:\n' + errors.join('\n');
+  document.getElementById('status').textContent = status;
+  
+  renderSection('📹 ВИДЕО', allVideos);
+  renderSection('⚡ ШОРТЫ', allShorts);
+  
+  btn.disabled = false;
+  btn.textContent = '🔄 ЗАГРУЗИТЬ СНОВА';
+}
+
+function renderSection(title, items){
+  const div = document.createElement('div');
+  if(!items.length){
+    div.innerHTML = `<div class="section-title">${title}</div><div class="empty">Пусто</div>`;
+  } else {
+    div.innerHTML = `<div class="section-title">${title} (${items.length})</div>` + 
+      items.map(v=>`
+        <div class="video-item">
+          ${v.thumb ? `<img src="${v.thumb}" loading="lazy">` : ''}
+          <div class="info">
+            <div class="title">${v.title}</div>
+            <div class="date">${v.channel} • ${v.date.toLocaleDateString('ru-RU')}</div>
+          </div>
+          <a class="play" href="vnd.youtube://${v.id}">▶</a>
+        </div>
+      `).join('');
+  }
+  document.getElementById('content').appendChild(div);
+}
+
+renderCh();
+</script>
+
+</body>
+</html>
